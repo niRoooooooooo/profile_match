@@ -55,6 +55,7 @@ supersedes it.
 27. [Development rules for AI assistants](#27-development-rules-for-ai-assistants)
 28. [Phase 5.5.1 — User Management database foundation](#28-phase-551--user-management-database-foundation)
 29. [Current development handoff](#29-current-development-handoff)
+30. [Phase 5.5.4A — Administrator Security Foundation](#30-phase-554a--administrator-security-foundation)
 
 ---
 
@@ -173,6 +174,8 @@ profile_match/
 ├── .gitignore                      ← ignores .env*, .venv, __pycache__, *.pyc, logs
 ├── backend/
 │   ├── requirements.txt            ← incomplete dependency list (see §2)
+│   ├── compare_gemini_models.py    ← manual model-comparison script; LIVE Gemini calls, refuses to run without --confirm-live; fictional fixtures only (syntax validated; never run by tests)
+│   ├── profile_multi_document_real_test.py ← manual Profiling Agent script on fictional documents (not part of the test suite)
 │   └── app/
 │       ├── main.py                 ← FastAPI app, routers, /assets mount, page routes, document-parse route
 │       ├── config.py               ← loads .env: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
@@ -246,8 +249,8 @@ profile_match/
 │   │   ├── 003_admin_access.sql    ← applied (Phase 5.2.2) — recovered original
 │   │   ├── 004_institutional_access.sql ← applied (Phase 5.3.2) — recovered original
 │   │   ├── 005_global_account_security.sql ← applied (Phase 5.4.3B) — recovered original
-│   │   ├── 006_user_directory.sql  ← Phase 5.5.1 DRAFT: read-only user directory (not applied)
-│   │   └── 007_administrator_invariant_and_audit.sql ← Phase 5.5.1 DRAFT: last-Administrator invariant + admin audit (not applied)
+│   │   ├── 006_user_directory.sql  ← applied (Phase 5.5.1): read-only user directory (3 functions)
+│   │   └── 007_administrator_invariant_and_audit.sql ← applied in production (Phase 5.5.4A–A.3): serialized last-Administrator invariant, revised guards, delete guards, catalogue lock, admin audit (§30)
 │   ├── policies/storage_policies.sql ← early storage policy draft
 │   └── seed/demo_users.py          ← EMPTY placeholder (no seeded users by design)
 └── tests/                          ← see §22
@@ -259,7 +262,12 @@ profile_match/
 Migrations 003, 004 and 005 were applied in Supabase by the project owner. The
 original SQL files were recovered from the owner's Downloads folder on
 2026-11-28 and copied unchanged (SHA-256 verified) into `supabase/migrations/`
-(§24). They have **not** been executed again.
+(§24). They have **not** been executed again. Migration 006 was written in
+Phase 5.5.1 and applied by the owner. Migration 007 was corrected in Phases
+5.5.4A–5.5.4A.3, verified in local staging, and **applied in production by the
+owner** (§30.10). The file's own header comment still reads "CORRECTED DRAFT,
+NOT APPLIED". It is deliberately left unchanged so that the deployed file stays
+byte-identical to the reviewed and tested one.
 
 ---
 
@@ -963,8 +971,10 @@ exist** (verified live). No privilege change is needed for them.
 `user_account_status_guard`) read the current snapshot without serialization,
 so two concurrent transactions can each see "another active Administrator" and
 jointly remove the last one; `admin_accounts_guard` additionally ignores
-`user_account_status` (both for the recorded actor and for counting). Fix:
-§28.5 / §28.15.
+`user_account_status` (both for the recorded actor and for counting).
+**Resolved in production by migration 007** (§30; it supersedes §28.5 / §28.15
+where they differ). The function list above is the pre-006/007 inspection;
+production now has 26 public functions (18 + 3 from 006 + 5 from 007).
 
 ---
 
@@ -1095,6 +1105,15 @@ Errors: 400 (22023), 401 (missing/invalid/expired; RPC 401), 403 (no
 422 (malformed UUID), 503 (unreachable, function missing, malformed,
 mismatched or over-disclosing response). Endpoint-specific errors and
 successes carry `Cache-Control: no-store`.
+
+**Live verification (Phase 5.5.3, by the owner):** all seven planned live
+response checks passed — HTTP 200 for each of the three registered users;
+each returned `user_id` matched the requested UUID; malformed UUID 422;
+nonexistent user 404; ordinary Innovator 403; missing authentication 401.
+**Not yet live-verified:** Admin Employee authorization (`users.view` holder
+and non-holder; no Admin Employee exists yet — later phase) and the
+`Cache-Control: no-store` header on details responses (covered by simulated
+tests only).
 
 No mutation, organization or agent APIs exist yet.
 
@@ -1292,9 +1311,10 @@ Planned · Deferred.
 | 5.4.3B.2 | FastAPI account restrictions on 8 Innovator APIs | `core/account_status.py`, `main.py`, `profiles.py`, `profile_submissions.py` | 26/26 simulated | Implemented with simulated verification |
 | 5.4.3B.3 | Shared parser, AI/submission re-checks, restricted dashboard | services, `dashboard.js` | 9/9 + 19/19 simulated | Implemented with simulated verification |
 | 5.4.4 | No-flash dashboard, report-page gate, dev page blocked, 16 permanent authorization tests | `index.html`, `invention_report.html`, `main.py`, tests | 277/277; 20/20 browser | Implemented with simulated verification |
-| 5.5.1 | User Management database foundation: design, migration recovery (003–005), live inspection, 006 (directory) and 007 (invariant + audit) | `read.md`, `supabase/migrations/003`–`007` | owner installed 006 live ("PASS: all 3 directory functions installed"); 007 not applied | 006: Completed (deployed); 007: Planned (draft, not applied) |
+| 5.5.1 | User Management database foundation: design, migration recovery (003–005), live inspection, 006 (directory) and 007 (invariant + audit) | `read.md`, `supabase/migrations/003`–`007` | owner installed 006 live ("PASS: all 3 directory functions installed"); 007 drafted here, completed in 5.5.4A–A.3 | 006: Completed (deployed); 007: superseded by the 5.5.4A row (deployed) |
 | 5.5.2 | User listing and search API `GET /api/admin/users` | `api/admin_users.py`, `services/admin_user_service.py`, `schemas/admin_users.py`, `main.py`, tests | 284/284 simulated; **live verified by owner** (listing, search, filter, empty page, 422, 403, 401, no-store) | Completed and verified |
-| 5.5.3 | User details API `GET /api/admin/users/{user_id}` | same three files, tests | 290/290 simulated (6 new details tests) | Implemented with simulated verification (live verification pending) |
+| 5.5.3 | User details API `GET /api/admin/users/{user_id}` | same three files, tests | 290/290 simulated (6 new details tests); **live verified by owner** (200 ×3 with matching identities, 422, 404, 403, 401); Admin Employee path and details cache header not live-verified | Completed and verified |
+| 5.5.4A / A.1 / A.2 / A.3 | Administrator security foundation: migration 007 (serialized invariant, guards, delete guards, admin audit, **permission-catalogue serialization**), independent-review corrections, local PostgreSQL staging | `supabase/migrations/007_…`; review package (not committed) | **staging (local PostgreSQL 17.12):** A.2 found the catalogue race (C15); A.3 corrected it: migration PASS; **91/91** functional; **22/22** concurrency; rollback/re-apply PASS; 290/290 regression. **Production (owner, PostgreSQL 17.12):** preflight passed, applied, 10/10 post-deployment checks passed | **Implemented and deployed**; final application smoke verification pending |
 
 Earlier historical details beyond the commit messages (exact Phase 1–4
 sub-steps) are not fully recoverable from the repository.
@@ -1308,7 +1328,8 @@ sub-steps) are not fully recoverable from the repository.
 | 5.5.1 | Secure User Management database foundation |
 | 5.5.2 | User listing and search |
 | 5.5.3 | User details |
-| 5.5.4 | Institutional employee assignment |
+| 5.5.4A | Administrator security foundation: corrected migration 007 (serialized invariant, guards, audit), staging suite, rollback; 5.5.4A.1 independent-review corrections |
+| 5.5.4B | Institutional employee assignment (mutation RPCs; take `admin_invariant_lock()` first) |
 | 5.5.5 | Permission management |
 | 5.5.6 | Account suspension, banning, restoration and deletion |
 | 5.5.7 | Administrator frontend integration |
@@ -1392,10 +1413,14 @@ discovery (as done in every phase since 5.2).
 
 Live-confirmed by the owner: Google login, Innovator workflow, Phase 4
 profiling, Administrator/ordinary authorization (5.2/5.3), migration 005
-policies. **Not live-verified:** most Phase 5.4 browser behaviour (locking,
+policies, user directory listing/search (5.5.2) and user details (5.5.3,
+except the Admin Employee path and the details cache header). **Not
+live-verified:** Admin Employee authorization, most Phase 5.4 browser behaviour (locking,
 sign-out revocation, restricted pages), restricted accounts in production,
-concurrency of last-Administrator protection. Simulated tests do not prove
-database transaction safety.
+concurrency of last-Administrator protection in production. Simulated tests do not prove
+database transaction safety. **Staging-verified (isolated local PostgreSQL 17.12, Phase
+5.5.4A.3):** migration 007, its 91 functional checks and 22 two-session concurrency
+scenarios (§30.8, §30.9); this is not production verification.
 
 ---
 
@@ -1432,12 +1457,14 @@ uvicorn app.main:app --reload --port 8000
 | 003_admin_access.sql | `admin_permissions` (24), `admin_accounts`, `admin_permission_grants`, 4 guard/cleanup triggers, RLS + full revoke (incl. service_role), `admin_get_my_access()` | **yes (recovered original)** | applied (Phase 5.2.2) | live Administrator 200 / ordinary 403 / no token 401 |
 | 004_institutional_access.sql | actors (4), permissions (28), `user_account_status`, memberships, grants, `audit_logs`, `is_active_administrator`, guards, audit triggers, append-only triggers, `institutional_get_my_access()`; **no mutation RPCs** | **yes (recovered original)** | applied (Phase 5.3.2) | live `/api/access/me` passed |
 | 005_global_account_security.sql | preflight (policy inventory), `is_account_active()`, six restrictive policies, revoke TRUNCATE/TRIGGER/REFERENCES, postcondition checks | **yes (recovered original)** | applied (Phase 5.4.3B.1) | six policies confirmed by owner |
-| 006_user_directory.sql | read-only directory: `admin_caller_has_permission`, `admin_list_users`, `admin_get_user_details` | yes | **applied (Phase 5.5.1/5.5.2, owner)** — "PASS: all 3 directory functions installed" | installation verified by owner; API behaviour verified only in simulation |
-| 007_administrator_invariant_and_audit.sql | serialized last-Administrator invariant, revised `admin_accounts_guard` / `user_account_status_guard`, audit triggers on admin tables | yes (draft) | **not applied** | needs owner review + PostgreSQL concurrency tests |
+| 006_user_directory.sql | read-only directory: `admin_caller_has_permission`, `admin_list_users`, `admin_get_user_details` | yes | **applied (Phase 5.5.1/5.5.2, owner)** — "PASS: all 3 directory functions installed" | installation verified by owner; list and details APIs live-verified by owner (5.5.2, 5.5.3) |
+| 007_administrator_invariant_and_audit.sql | serialized last-Administrator invariant (no bypass), revised `admin_accounts_guard` / `admin_permission_grants_guard` / `user_account_status_guard`, delete guards, audit triggers on admin tables reusing the unchanged `audit_access_change` (§30) | yes (Phase 5.5.4A.3 final; SHA-256 `2a95048d…81e0`) | **applied in production** (Phase 5.5.4A, owner; PostgreSQL 17.12) | staging 91/91 + 22/22; production preflight passed, 10/10 post-deployment checks passed (owner); application smoke test pending |
 
 The earlier combined draft `006_user_management_foundation.sql` was never
 applied; it was superseded by the approved 006/007 split and removed from
-`supabase/migrations/` (a copy remains in `phase_5_5_1_review.zip`).
+`supabase/migrations/`. Temporary review artifacts (such as the Phase 5.5.1
+review ZIP) are intentionally kept out of the repository and are not
+committed.
 
 Recovery (2026-11-28): the three files were found in the owner's Downloads
 folder and copied byte-for-byte (SHA-256 verified) into
@@ -1454,9 +1481,12 @@ policies, bucket configuration).
 
 - Remote: `https://github.com/niRoooooooooo/profile_match.git`
 - Branch: `main`
-- Latest commit: `c52316c` "system update" (documentation, recovered
-  migrations 003–005, migrations 006–007), pushed; `main` even with
-  `origin/main` at the start of Phase 5.5.2
+- Latest commit: `c2f325f` "feeling sleepy" (Phases 5.5.2 and 5.5.3: user
+  directory and user details APIs, schemas, service, tests, `read.md`),
+  pushed; `main` synchronized with `origin/main`; working tree clean at the
+  start of the Phase 5.5.3 live-verification session
+- `c52316c` "system update" (documentation, recovered migrations 003–005,
+  migrations 006–007)
 - `e2b5eb7` "phrease 5.4 is done" (Phases 5.4.3A–5.4.4)
 - Previous verified checkpoint: `f3f39be` "feat: implement institutional RBAC
   and secure actor interfaces through phase 5.4.2"
@@ -1477,15 +1507,17 @@ policies, bucket configuration).
 | Signed URLs (60 s) | cannot be revoked once issued | keep short; proxy downloads through FastAPI if needed |
 | Issued Supabase tokens | valid until expiry after restriction/sign-out | status-change endpoint signs the user out / bans in Supabase Auth |
 | Authorization-to-write gaps | milliseconds between last check and write | acceptable; DB restrictive policies cover browser writes |
-| Last-Administrator protection | concurrent changes can remove the last Administrator; global status ignored by `admin_accounts_guard` | §28.5 (migration 006) |
+| Last-Administrator protection | concurrent changes can remove the last Administrator; global status ignored by `admin_accounts_guard` | **resolved** by migration 007 (deployed; §30) |
 | Mutation safeguards | no audited, transaction-safe mutation API yet | Phases 5.5.4–5.5.6 (designs in §28.6) |
-| Audit gaps | admin tables not audited; no reason field for grants; denied attempts not logged | §28.7 |
+| Audit gaps | admin tables audited since 007 (deployed); still no reason capture; denied attempts not logged; `actor_role` evaluated after the change | reason capture and denial log for the mutation-RPC phase |
 | Undocumented Phase 2–4 DB changes (002 empty) | repository cannot fully rebuild the database (003–005 recovered) | export `handle_new_innovator`, drafts DDL, delete policies, bucket settings |
 | Unknown deployed definitions | documentation partly inferred | run §28.10 inspection queries |
 | `requirements.txt` incomplete | fresh installs fail | pin httpx, pydantic, pymupdf, pymupdf4llm, python-docx (needs approval) |
 | Empty placeholder modules | confusion | remove or implement in a cleanup phase (needs approval) |
 | Report page static shell public | no data exposed, but page is fetchable | serve via an authenticated route later |
 | `user_profiles.role` legacy column | could mislead developers | never use for authorization; consider dropping later |
+| Permission catalogue vs grant race (confirmed in staging 5.5.4A.2, C15) | reserving a key concurrently with a grant left an explicit grant for a reserved key, which became effective again if the key was later un-reserved | **corrected in 007 (5.5.4A.3)**: statement-level `admin_permissions_catalogue_lock` trigger; verified by C15 regression and C17–C21 (§30.9); **deployed with 007** |
+| Institutional permission catalogue (`institutional_permissions_clear_reserved`, head_only) | same unserialized pattern by inspection; untested | Phase 5.5.4B (institutional guards are not serialized yet) |
 
 ---
 
@@ -1518,12 +1550,17 @@ policies, bucket configuration).
 
 ## 28. Phase 5.5.1 — User Management database foundation
 
-**Status: design completed; live inspection completed by the owner; corrected
-migration drafts prepared — awaiting owner review.** Two independent drafts:
-`006_user_directory.sql` (read-only directory) and
-`007_administrator_invariant_and_audit.sql` (invariant + audit). **Neither is
-applied**, neither review flag is set, and neither has been executed against
-any PostgreSQL instance (no local database; syntax review only).
+**Status: design completed; live inspection completed by the owner.** Two
+independent migrations: `006_user_directory.sql` (read-only directory) —
+**applied by the owner** ("PASS: all 3 directory functions installed") — and
+`007_administrator_invariant_and_audit.sql` (invariant + audit). That was a
+draft when §28 was written; it was later corrected (§30) and **applied in
+production** (§30.10).
+
+> **Superseded in part:** the 007 design in §28.4–§28.5, §28.12 and §28.13 is
+> replaced by the corrected Phase 5.5.4A draft described in §30 (for example,
+> `assert_active_administrator_remains` became `active_administrator_remains`,
+> and the maintenance bypass was removed). §28 is kept as history.
 
 ### 28.1 Objectives
 
@@ -1765,8 +1802,8 @@ The four owner-specified queries (Phase 5.5.1 migration recovery task) are the
 priority set: **Q1** all `public` columns + selected `auth.users` columns,
 **Q2** constraints and FKs (including FKs into `auth.users`, `user_profiles`,
 `inventions`), **Q3** all non-internal triggers in `public` and `auth`, **Q4**
-security counts. Their exact text is reproduced in
-`phase_5_5_1_review.zip → MIGRATION_REVIEW.md`. Status: **run by the owner
+security counts. Their exact text was delivered in a temporary review
+artifact (intentionally not committed). Status: **run by the owner
 in the Supabase SQL Editor; findings recorded in §28.16** (the assistant has no
 database connection). The I1–I12 queries below remain the
 extended set.
@@ -1917,7 +1954,8 @@ with the operations reversed and with both on `admin_accounts`, and once with
   `006_user_management_foundation.sql` (later superseded and removed).
 - Migration recovery: added `003_admin_access.sql`,
   `004_institutional_access.sql`, `005_global_account_security.sql`
-  (byte-identical copies); created `phase_5_5_1_review.zip`.
+  (byte-identical copies); prepared a temporary review ZIP for the owner
+  (intentionally not in the repository).
 - Final correction: created `006_user_directory.sql` and
   `007_administrator_invariant_and_audit.sql`; removed the superseded combined
   draft; updated `read.md`. No application code, tests, configuration or
@@ -2001,12 +2039,467 @@ verified: the exact text of the delete policies, `handle_new_innovator()` and
 
 | Item | State |
 |---|---|
-| Latest implementation | **Phase 5.5.3** — `GET /api/admin/users/{user_id}` (simulated verification). Phase 5.5.2 live-verified |
-| Current phase | 5.5.3 completed in code; awaiting owner live verification and approval |
-| Git | `main` at `c52316c`, even with `origin/main`; uncommitted 5.5.2 + 5.5.3 changes: new `api/admin_users.py`, `services/admin_user_service.py`, `schemas/admin_users.py`; modified `main.py`, `tests/test_innovation_center.py`, `read.md` |
-| Test baseline | **290/290** (simulated) |
-| Database (verified live) | 003–006 applied (006: 3 directory functions installed); 007 **not applied** |
-| Outstanding verification | live test of `GET /api/admin/users/{user_id}` with the Administrator account and an ordinary account (§13); staging concurrency tests for 007 (§28.11); live-verify Phase 5.4 browser behaviour |
-| Next step | after approval: apply **007** (after staging tests), then **Phase 5.5.4 — Institutional employee assignment** (first mutation phase). Frontend integration is Phase 5.5.7 |
-| Files for the next step | `supabase/migrations/007_administrator_invariant_and_audit.sql`, a new mutation-RPC migration (to be designed), `backend/app/api/admin_users.py`, `services/admin_user_service.py`, tests |
-| Needs owner approval | applying 007 (guard replacement); Phase 5.5.4; pinning `requirements.txt` |
+| Latest implementation | **Phase 5.5.4A–5.5.4A.3**: migration 007 **deployed and verified in production** by the owner (PostgreSQL 17.12; preflight passed; 10/10 post-deployment checks), after local staging 91/91 + 22/22 (§30.9, §30.10). Previous: **Phase 5.5.3** — `GET /api/admin/users/{user_id}`: completed; all seven planned live response checks passed (owner). Phase 5.5.2 live-verified |
+| Current phase | 5.5.4A deployed; **final application smoke verification pending** (owner, §30.10); then Phase 5.5.4B awaits approval |
+| Git | `main` at `c2f325f` ("feeling sleepy", contains 5.5.2 + 5.5.3), synchronized with `origin/main`; working tree clean at session start. Uncommitted since then: `read.md` (reconciliation + §30), `supabase/migrations/007_administrator_invariant_and_audit.sql` (corrected). `phase_5_5_4A_review.zip` in the project root is a temporary review artifact; **do not commit it** |
+| Test baseline | **290/290** application regression (offline); staging: **91/91** functional, **22/22** concurrency scenarios |
+| Database (verified live) | 003–007 applied (006: 3 directory functions; 007: 5 functions, 5 triggers, 3 guards replaced; 10/10 post-deployment checks passed, owner) |
+| Outstanding verification | Admin Employee authorization for list/details (later phase; no Admin Employee exists); `Cache-Control: no-store` on details responses not independently confirmed live; application smoke test after 007 (§30.10); live-verify Phase 5.4 browser behaviour |
+| Next step | owner runs the application smoke checklist (§30.10); then, after approval, **Phase 5.5.4B — Institutional employee assignment** (summary §30.11). Frontend integration is Phase 5.5.7 |
+| Files for the next step | a new migration 008 for the 5.5.4B RPCs and institutional serialization (to be designed; 007 is deployed and must not change), `backend/app/api/admin_users.py`, `services/admin_user_service.py`, tests |
+| Needs owner approval | Phase 5.5.4B; committing the 5.5.x work (read.md, migration 007 — not yet committed); pinning `requirements.txt` |
+| Staging environment | `C:\pgstaging\` (PostgreSQL 17.12 portable, localhost:55432, SCRAM; password only in `C:\pgstaging\pgpass.conf`); server stopped; retained; automation in `C:\pgstaging\harness\`; databases `pm_staging_1`/`_2` (5.5.4A.2, previous 007), `pm_staging_3`/`_4` (corrected 007), `pm_staging_5` (preflight rejection test, 007 not installed) |
+
+---
+
+## 30. Phase 5.5.4A — Administrator Security Foundation
+
+**Status (Phase 5.5.4A.3):** migration **corrected for the permission-catalogue
+race and verified on an isolated local PostgreSQL 17.12** (§30.9; first staging
+run and the race in §30.8). **Applied in production by the owner** (§30.10);
+final application smoke verification pending. No application code, tests,
+configuration, RLS, storage or Supabase data changed. Migrations 001–006 are
+untouched.
+
+**Files.** The corrected draft is in
+`supabase/migrations/007_administrator_invariant_and_audit.sql` and replaces
+all earlier drafts. The temporary review package `phase_5_5_4A_review.zip`
+(project root; **not to be committed**) contains `read.md`, `REVIEW.md`, the
+migration, `rollback_007.sql`, and `staging/` (`00_local_stub.sql`,
+`05_staging_bootstrap.sql`, `10_functional_tests.sql`, `20_concurrency.md`).
+
+### 30.1 What 007 does
+
+| Object | Change | Security |
+|---|---|---|
+| `admin_invariant_lock()` | **new**: refuses non-READ COMMITTED (40001) **before** waiting, then `pg_advisory_xact_lock(5501001)`; `SET lock_timeout = '5s'` (55P03) | INVOKER; no EXECUTE for API roles |
+| `admin_guard_caller()` | **new**: returns `auth.uid()`; refuses a JWT context without a subject (anon/service_role, 42501) | INVOKER; no EXECUTE for API roles |
+| `active_administrator_remains(uuid)` → boolean | **new**: a globally active Administrator other than the argument exists | DEFINER, `row_security = off` |
+| `admin_access_delete_guard()` | **new** BEFORE DELETE guard on `admin_permission_grants` and `user_account_status`: with a caller, only a globally active Administrator may revoke a grant or delete a status row | DEFINER |
+| `admin_accounts_guard()` | 003 body + lock + caller binding (no NULL actor with a caller) + global actor status + narrowed attribution-only cascade exemption + DELETE authorization (active Administrator, not self) + invariant only for rows that count | stays INVOKER; binding unchanged |
+| `admin_permission_grants_guard()` | 003 body + lock + caller binding + globally active grantor + `granted_by` SET NULL cascade exemption | stays INVOKER; binding unchanged |
+| `user_account_status_guard()` | 004 body + lock + immutable `user_id` + caller binding | stays DEFINER; binding unchanged |
+| triggers `audit_admin_accounts`, `audit_admin_permission_grants` | **new**; reuse the deployed `audit_access_change()` **unchanged** | – |
+| triggers `admin_permission_grants_delete_guard`, `user_account_status_delete_guard` | **new** BEFORE DELETE | – |
+| `admin_permissions_catalogue_lock()` + trigger | **new (5.5.4A.3)**: BEFORE INSERT/UPDATE/DELETE/TRUNCATE **FOR EACH STATEMENT** on `admin_permissions`; takes the advisory lock before any catalogue row changes | INVOKER; no EXECUTE for API roles |
+
+Invariant: at least one Administrator with `role = administrator`,
+`status = active` and no non-active `user_account_status` row. **No bypass**:
+the Phase 5.5.1 `profile_match.allow_no_active_administrator` switch is gone.
+Break-glass requires an explicit, reviewed `ALTER TABLE … DISABLE TRIGGER`.
+
+Caller model:
+
+- **No JWT context** (SQL Editor, owner, Supabase Auth's own connection):
+  owner semantics as in 003/004.
+- **Signed-in user:** every recorded actor must equal `auth.uid()`, and the
+  caller must be a globally active Administrator.
+- **JWT without a subject:** refused.
+
+Deployment: one transaction. `LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE` on
+`admin_accounts`, `admin_permission_grants`, `admin_permissions` and
+`user_account_status` is taken before the preflight and held until COMMIT, so
+concurrent writes cannot invalidate the preflight.
+
+The preflight verifies:
+
+- 8 functions: body fingerprint, signature, language, return type,
+  volatility, security context, `search_path`, owner and EXECUTE privileges;
+- 5 tables: owner, RLS enabled and not forced, no API privileges;
+- 10 named PK/CHECK constraints;
+- 7 foreign keys with their delete actions;
+- 10 triggers: function binding, timing/event bits, WHEN clause, UPDATE OF
+  columns and enabled status, plus the exact trigger set on the four
+  administrative tables;
+- the absence of any 007 draft object, and the invariant.
+
+The postconditions verify:
+
+- the security context, owner, `search_path` and privileges of the 7 new or
+  replaced functions;
+- that `audit_access_change()` is unchanged;
+- the RLS bypass of the helper owner;
+- the 4 new triggers;
+- 5 enabled audit triggers;
+- the invariant.
+
+### 30.2 Independent review (Phase 5.5.4A.1) — findings and corrections
+
+| Area | Finding | Correction |
+|---|---|---|
+| Test harness | `SQLSTATE = want` was NULL for success expectations, so unexpected errors stored NULL; NULL results were not counted as failures; no executed-count check; SQLSTATE-only matching; vacuous `NOT EXISTS` checks | `ok NOT NULL`; explicit FALSE for any unexpected outcome; failures are `ok IS NOT TRUE`; an exact count of 70 checks; expected failures must also match the guard message; positive controls; the invariant is re-checked after every statement; a self-test of five deliberate failures proves the verdict can fail |
+| Audit | 5.5.4A replaced `audit_access_change()` only to add reasons | Reverted: the function is untouched; the new triggers reuse it; reason capture is deferred to the mutation-RPC phase |
+| Audit attribution | `actor_role` is evaluated after the change: a caller who is not (or no longer) a full Administrator is recorded as `system`, with the UUID kept | Documented as a limitation; the institutional audit contract is unchanged |
+| `user_account_status.user_id` | mutable | UPDATE of `user_id` refused (23514) |
+| NULL actor with a caller | accepted | refused in `admin_accounts` and `admin_permission_grants` |
+| JWT without a subject | would have had owner semantics | refused (`admin_guard_caller`) |
+| Attribution-only exemption | compared only selected columns (e.g. `status_changed_at` could be changed silently); also applied to direct UPDATEs | only for trigger-fired FK cascades (`pg_trigger_depth() > 1`), with the whole row compared via `to_jsonb` except the attribution columns, which may only move to NULL |
+| Deletion / revocation | DELETE had no actor check; grant revocation and status deletion were unguarded | with a caller: an active Administrator, not self (admin accounts); the new delete guard covers grants and status rows; owner context and FK cascades are preserved |
+| Concurrency procedure | an order-dependent multi-row case; no invariant check after failures; a reset that treated one remaining Administrator as a failure; an unpredictable start state; no timing rule | deterministic reset with a state assertion; exact expected Administrators per case; outcome classes; a 5-second timing rule (TIMEOUT counts as INCONCLUSIVE); new cases for attribution cascades, grant cleanup (both ways) and JWT revalidation |
+| Preflight | fingerprints of 5 functions only; trigger presence only | full function, table, constraint, FK and trigger-binding verification; table locks for the duration of the migration |
+| Rollback | restored `audit_access_change()` (no longer replaced); no dependency check | restores only the three guards; refuses if other functions reference the helpers; `RESTRICT` drops; fingerprint and trigger-set verification; audit rows kept |
+
+Earlier 5.5.4A corrections that are retained: no bypass; isolation checked
+before the lock; a bounded wait; a boolean helper instead of trapped 23514;
+the serialized grants guard with global grantor status; the invariant only
+for rows that count; the documented deadlock rule; privilege postconditions.
+
+### 30.3 Database vs future mutation RPC responsibilities
+
+| Database (007) | Mutation RPCs (5.5.4B+) |
+|---|---|
+| Last-Administrator invariant, including global status, cascades and concurrency | Call `admin_invariant_lock()` **first**, before touching any row |
+| Actor = caller; no NULL actor with a caller; no JWT without a subject | Always record `auth.uid()`; never accept an actor argument |
+| Caller is a globally active Administrator (admin tables, status, grants) | Check early, with clear errors; also for institutional tables (not guarded by 007) |
+| No self-deletion; 003/004 not-self CHECKs | Explicit self checks with clear messages |
+| 003 grant rules; immutable `user_id` | Validate keys against the catalogue; never update key columns |
+| – | Reason (1–1000 chars), confirmation, idempotency, audit reason capture (to be designed) |
+| – | Supabase sign-out / Auth ban after restriction; denied-attempt logging; storage clean-up on deletion |
+| – | Serialize institutional membership/grant changes with the same lock |
+
+### 30.4 Concurrency and lock ordering (verified in local staging, §30.8; not in production)
+
+Within one statement the order is: row lock or index entry → advisory lock.
+The checks then run on fresh READ COMMITTED snapshots, so authorization and
+the invariant are re-evaluated after waiting. Across statements a cycle is
+possible (transaction 1 holds the advisory lock and needs a row that
+transaction 2 holds, while transaction 2 waits for the lock). PostgreSQL
+aborts one transaction (40P01). Lock-first RPCs avoid it. The `auth.users`
+deletion cascades run the same guards and the same lock.
+
+### 30.5 Staging verification (owner; disposable database only)
+
+1. Prepare the database.
+   - Plain PostgreSQL 15+: run `00_local_stub.sql`.
+   - Supabase: use a fresh staging project without the Phase 2 sign-up
+     trigger.
+2. Run 003, then 004, then `05_staging_bootstrap.sql` (fictional
+   `@staging.invalid` users only).
+3. `SET profile_match.migration_007_reviewed = 'yes';`, then run 007.
+4. Run `10_functional_tests.sql`. It must end with
+   `PASS: all 91 checks passed` (5.5.4A.3; section Q added). The checks run in one transaction that is
+   rolled back:
+
+   | Checks | Covers |
+   |---|---|
+   | H1–H3 | harness self-test |
+   | F, A | fixtures; audit rows exactly once, attribution |
+   | L1 | lock held |
+   | G | grant rules |
+   | S, I, U | restrictions, the invariant, immutable status `user_id` |
+   | B, N, X | caller binding, NULL actors, the narrowed exemption |
+   | D, SR | deletion, revocation, service_role refusal |
+   | T | 003 timestamps and identity |
+   | C | `auth.users` cascade under a caller |
+   | K | clear-grants |
+   | P | privileges, append-only audit, the removed bypass |
+
+5. Run `20_concurrency.md` cases C1–C21 (22 scenarios, including C6b), each from a
+   verified reset, with an invariant check after each.
+6. Rehearse the rollback, then rebuild and re-apply 007, and repeat step 4.
+
+### 30.6 Rollback
+
+`rollback_007.sql`:
+
+1. Locks the same tables.
+2. Refuses if other functions reference the 007 helpers or other triggers
+   use the delete guard.
+3. Restores the three guards verbatim from 003/004 (fingerprints verified
+   offline).
+4. Drops the four triggers, then the four functions (`RESTRICT`).
+5. Verifies the fingerprints, that `audit_access_change()` is unchanged,
+   that six triggers remain on the administrative tables and three audit
+   triggers overall, and the invariant.
+
+Audit records are never deleted.
+
+### 30.7 Remaining limitations and blockers
+
+- **Resolved in staging (5.5.4A.2):** the preflight catalog details (the
+  `proconfig` text, the `int2vector` cast) and `pg_trigger_depth()` as the
+  cascade marker all work on PostgreSQL 17.12.
+- **Resolved (5.5.4A.3):** the permission-catalogue race (§30.9).
+- **Resolved:** production runs PostgreSQL 17.12, the same version as staging.
+- A rename and a reservation of a permission key in the same statement is
+  refused as a whole (fail-safe; do them separately).
+- Institutional guards are not serialized or caller-bound (Phase 5.5.4B).
+- Audit `actor_role` is evaluated after the change. There is no reason
+  capture and no denied-attempt log.
+- `entity_id` for `admin_accounts` audit rows is the status.
+- A permission-key rename cascade re-checks a possibly stale grantor (owner
+  maintenance only).
+- A superuser can disable triggers.
+- Restriction does not end Supabase sessions.
+
+### 30.8 Staging results (Phase 5.5.4A.2, isolated local PostgreSQL)
+
+**Environment.** PostgreSQL 17.12, using the EDB portable binaries.
+
+- **Integrity:** the SHA-256 matches EDB's published checksum, and the
+  executables carry valid Authenticode signatures from EnterpriseDB.
+- **Location:** `C:\pgstaging\`, outside the repository. No Windows service,
+  no PATH change, no Docker or WSL.
+- **Network:** `localhost:55432` only.
+- **Login:** SCRAM-SHA-256. The password was generated without being
+  displayed and is stored only in `C:\pgstaging\pgpass.conf`, readable only
+  by the current user.
+- **Target check:** before every SQL execution the harness verifies the
+  database (`pm_staging_N`), host and port on both the client and the server.
+- **State:** the server is stopped; the environment is retained.
+- **Not involved:** no Supabase project, production data, `.env` or
+  application connection.
+
+| Area | Result |
+|---|---|
+| 007 on fresh databases (`pm_staging_1`, `pm_staging_2`) | PASS: preflight, COMMIT, postconditions |
+| 007 applied twice | PASS: refused by the preflight, no effect |
+| Functional checks | first run **69/70**: P5 failed through a **test-design defect**, not a migration defect (a stale `updated_by` made the result row-order dependent; the change was still refused and the invariant held). Fixed with `updated_by = NULL`, assertion unchanged; then **70/70 in all 3 runs**, including after rollback and re-apply. The harness self-test (5 deliberate failures) behaved correctly every time |
+| Concurrency (17 scenarios, automated) | **16 PASS + C15 EXPECTED GAP REPRODUCED**, 0 FAIL, 0 INCONCLUSIVE, in 2 full runs |
+| Function privileges | PASS: API roles cannot execute the 007 functions, `audit_access_change` or `is_active_administrator`; `authenticated` keeps both self-lookups |
+| Table privileges | PASS: none for API roles |
+| Administrator audit logging | PASS: one row per committed change; JWT callers recorded as `administrator`, owner as `system`; `audit_logs` UPDATE/DELETE refused |
+| Invariant | PASS: held after every statement and every case (exact expected set) |
+| Rollback | PASS: 14 functions and 6 admin-table triggers restored, audit rows kept, invariant intact; the 007 preflight accepted the restored state |
+| Rollback with a dependent function | PASS: refused, no effect |
+| Application regression | 290/290 |
+
+**Concurrency observations.**
+
+- **Blocking:** every blocked session waited on the advisory lock (`Lock:advisory`).
+- **Error codes:** every expected SQLSTATE and message matched.
+- **Isolation:** REPEATABLE READ and SERIALIZABLE were refused with 40001
+  in under 0.1 s.
+- **Lock timeout:** 55P03 at 5.0 s.
+- **Deadlock:** a cross-statement deadlock was detected with 40P01 after
+  about 1 s; the other session succeeded.
+- **Lock-first pattern:** no deadlock.
+
+**Permission catalogue race — confirmed (C15, both orderings).**
+
+- **What happened:** reserving a key (`administrator_only` false → true)
+  concurrently with a grant of that key neither blocked nor failed. After
+  both commits, an explicit grant for the now-reserved key remained.
+- **Cause:** `admin_permissions` has no 007 guard. The 003 clean-up DELETE
+  cannot see a grant committed concurrently, and a concurrent grant reads the
+  key as not reserved.
+- **Effect now:** the key is not effective. `admin_get_my_access()` filters
+  reserved keys (positive control verified).
+- **Later risk:** when the key was later **un-reserved, the stale grant
+  became effective again** without being re-granted.
+- **Mitigation:** the lock-first maintenance protocol (C16) prevents the race
+  in both orderings: no invalid grant remains, and a concurrent grant fails
+  with 23514. It is **mandatory** for every catalogue change until a database
+  fix exists:
+
+  ```sql
+  BEGIN;
+  SELECT public.admin_invariant_lock();
+  -- change public.admin_permissions here
+  COMMIT;
+  ```
+
+  Afterwards, verify that no grant holds a reserved key.
+- **Recommended permanent fix (not implemented; needs approval):** a BEFORE
+  UPDATE OR DELETE guard on `admin_permissions` that calls
+  `admin_invariant_lock()` first.
+  - Either fold it into the then-unapplied 007, or ship it as migration 008. (Done in 007, 5.5.4A.3.)
+  - Add a postcondition that no grant holds a reserved key.
+  - C15 must then pass.
+  - `institutional_permissions_clear_reserved` (head_only) follows the same
+    pattern by inspection and is untested. Address it in 5.5.4B.
+
+**Production readiness (as of 5.5.4A.2, superseded by §30.9).** Not ready
+until the catalogue race was fixed. It was fixed in 5.5.4A.3.
+
+### 30.9 Permission-catalogue correction (Phase 5.5.4A.3)
+
+**Confirmed race (5.5.4A.2, C15).** Reserving a key (`administrator_only`
+false → true) concurrently with a grant of that key neither blocked nor
+failed, in either ordering. An explicit grant of the reserved key survived.
+It was not effective while reserved, but **became effective again when the
+key was un-reserved**.
+
+**Correction (inside 007 before its deployment; no migration 008).**
+`public.admin_permissions_catalogue_lock()` is a trigger function: INVOKER,
+`search_path = ''`, no EXECUTE for API roles. It is bound by trigger
+`admin_permissions_catalogue_lock`: BEFORE INSERT OR UPDATE OR DELETE OR
+TRUNCATE ON `admin_permissions` FOR EACH STATEMENT. It calls
+`admin_invariant_lock()`, so READ COMMITTED is required (40001 otherwise)
+and waits are bounded at 5 s (55P03).
+
+Unchanged: the 003 clean-up trigger `admin_permissions_clear_reserved`, the
+24 keys, the foreign keys (ON UPDATE CASCADE / ON DELETE RESTRICT) and the
+grants guard. No public RPC was added.
+
+**Locking design (verified by execution).** The lock is taken before any
+catalogue row is locked or changed.
+
+- **Reservation first:** the reserving transaction holds the lock until
+  COMMIT. A concurrent grant waits in its guard, then reads the key as
+  reserved → 23514.
+- **Grant first:** the catalogue statement waits for the grant to commit.
+  The 003 clean-up DELETE runs as its own statement with a fresh READ
+  COMMITTED snapshot, sees the committed grant and deletes it.
+
+As a result, no reserved-key grant can survive, and un-reserving has nothing
+to reactivate; a fresh grant is required.
+
+A cross-statement deadlock between a revocation and a clean-up is possible.
+It is detected as 40P01 and is safe; lock-first maintenance avoids it.
+
+**Migration safety.**
+
+- The preflight requires exactly the 24 keys of 003 and **refuses** (with a
+  count, deleting nothing) if any explicit grant of an Administrator-only key
+  exists. This was verified on `pm_staging_5`, where the grant remained and
+  nothing was installed.
+- The postconditions verify the new function's security and privileges, the
+  trigger's exact binding (`tgtype` 62), 24 keys, no reserved-key grant, and
+  the unchanged clean-up trigger.
+- The rollback drops the new trigger and function, and refuses while another
+  function references them.
+- Audit records are kept.
+
+**Actual results (isolated local PostgreSQL 17.12).**
+
+| Area | Result |
+|---|---|
+| 007 install (`pm_staging_3`, `pm_staging_4`) | PASS |
+| 007 twice / with a pre-existing invalid reserved grant | refused, no effect (PASS) |
+| Functional | **91/91 in all 3 runs**: the 70 earlier checks plus Q1–Q21 (multi-row reservation, refused re-grant, no reactivation, fresh authorization, key rename, rename+reserve refusal, FK RESTRICT, probe INSERT/DELETE, privileges); self-test correct |
+| Concurrency | **22/22 PASS in both full runs**, 0 INCONCLUSIVE. C15 is now a strict regression (grant-first: the reservation blocks and the clean-up removes the grant; reservation-first: the grant is refused, and both transactions attempt to commit; un-reserving reactivates nothing; fresh grant effective). New: C17 multi-row, C18 revocation first, C19 deadlock 40P01, C20 timeout 55P03, C21 valid grant beside a catalogue change. Every catalogue case has a positive control |
+| Regression validity | the new C15 assertion **FAILS** against the previous, uncorrected 007 |
+| Privileges / audit / invariant / reserved-key grants | PASS / PASS / PASS / none |
+| Rollback + re-apply (`pm_staging_3` after 22 scenarios; `pm_staging_4`) | PASS: 14 functions and 6 triggers restored, 24 keys and audit rows kept; re-apply PASS |
+| Application regression | 290/290 |
+
+Function count on staging: 19 (production expected 26). Admin-table
+triggers: 11 (production overall 23).
+
+**Production readiness (pre-deployment assessment, now superseded by
+§30.10).** 007 was complete for its scope, and every known defect found in
+staging had been corrected and verified. It was ready for an owner-approved
+production deployment, subject to:
+
+1. confirming the production PostgreSQL major version (staging used 17);
+2. running exactly the reviewed file in the Supabase SQL Editor with the
+   review flag set;
+3. running V1–V3 and V2b afterwards.
+
+All three conditions were met (§30.10). Remaining limitations:
+§30.7. The most important is that institutional guards and the institutional
+catalogue are not serialized; that is Phase 5.5.4B.
+
+### 30.10 Production deployment (Phase 5.5.4A checkpoint)
+
+**Deployed by the project owner** in the Supabase SQL Editor. The results
+below were reported by the owner; the assistant has no production access and
+ran no production SQL.
+
+| Item | Result |
+|---|---|
+| Production PostgreSQL | 17.12 (same as staging) |
+| Production preflight | all checks passed |
+| Migration 007 | applied successfully |
+| Post-deployment verification | all 10 checks passed |
+| Local staging (before deployment) | 91/91 functional, 22/22 concurrency |
+| Application regression | 290/290 (re-run at this checkpoint) |
+
+**File identity.** The repository file
+`supabase/migrations/007_administrator_invariant_and_audit.sql` is
+byte-identical to the staging-tested copy and to the copy in the review
+package (SHA-256
+`2a95048d6ed260c3564a33fa8bc21f97cbd0d8afe9e0666dce8c488b00d881e0`).
+
+The review flag is not part of the file; it is a separate
+`SET profile_match.migration_007_reviewed = 'yes';` run in the same session.
+The file's header comment still reads "CORRECTED DRAFT, NOT APPLIED". It is
+intentionally unchanged, because deployed migrations are not edited. The file
+is **not yet committed** (a working-tree change; it needs owner approval).
+
+**Status:** Phases 5.5.4A–5.5.4A.3 are implemented and deployed. **Final
+application smoke verification is pending.**
+
+**Application smoke checklist (owner, production; read-only use of the app):**
+
+1. Google sign-in with an ordinary account → `/dashboard` loads. The
+   inventions list, the document download link and the report page open
+   normally.
+2. The same account: no Role Switcher is shown, and `/admin` shows the gate
+   page, not Administrator content.
+3. Administrator account: the Role Switcher appears, and `/admin` opens with
+   `overview.html`, `user-management.html` and `audit-logs.html` reachable.
+4. Administrator: `GET /api/admin/access/me` → 200, role `administrator`,
+   24 permissions.
+5. Administrator: `GET /api/access/me` → 200, `account_status` active, and
+   the interfaces list includes Administrator.
+6. Administrator: `GET /api/admin/users` → 200 (3 users) and
+   `GET /api/admin/users/{id}` → 200. Ordinary account → 403; no token → 401.
+7. Sign-out on the dashboard and on an Administrator page returns to
+   `/login`, and `/admin` then shows the gate page.
+8. An existing invention's saved draft and its submission history still
+   load (no **Generate** click needed, no Gemini use).
+9. Optional, read-only in the SQL Editor: V3 (≥ 1 active Administrator) and
+   V2b (no reserved-key grant) still pass.
+
+Record any non-200/403/401 result or error message. No checklist step writes
+to administrative tables.
+
+### 30.11 Next phase summary — 5.5.4B Institutional Employee Assignment (NOT implemented)
+
+**Goal.** Let an active Administrator assign, change and remove
+institutional memberships: Innovation Center, Industry Liaison and
+Management, each with a Head or Employee position. Also let them set
+Employee permission grants, through audited, transaction-safe database
+functions and FastAPI endpoints. The Administrator UI comes later (5.5.7).
+
+**Database (a new migration 008; 007 stays unchanged).**
+
+- **Mutation RPCs**, SECURITY DEFINER, `search_path = ''`, EXECUTE for
+  `authenticated` only:
+  - `institutional_set_membership(p_user, p_actor, p_position, p_status,
+    p_reason)`;
+  - `institutional_remove_membership(p_user, p_actor, p_reason)`;
+  - `institutional_set_permissions(p_user, p_actor, p_permissions text[],
+    p_reason)`.
+- **Every RPC first calls `admin_invariant_lock()`, then
+  `admin_guard_caller()`.** The caller must be `is_active_administrator`
+  and must not be the target. Rows are locked `FOR UPDATE`. Actors, keys and
+  head_only are validated against the catalogues (no Industry Partner;
+  Head-only and cross-actor keys rejected). Attribution comes only from
+  `auth.uid()`, and the reason must be 1–1000 characters.
+- **Serialize and caller-bind** `institutional_memberships_guard` and
+  `institutional_permission_grants_guard`, as 007 did for the administrative
+  guards.
+- **Close the institutional catalogue race:** a statement-level lock on
+  `institutional_permissions`, the analogue of C15.
+- **Reason capture for audit** (design decision needed): either a
+  dedicated reason column/table, or an approved change to
+  `audit_access_change()`.
+
+**API.** Administrator-only endpoints under `/api/admin/users/{id}/…`:
+
+- permission-checked (`roles.manage`/`permissions.manage`) and re-checked by
+  the database;
+- strict request and response models, `Cache-Control: no-store`;
+- error mapping 42501→403, 22023→400, P0002→404, 23514→409/422,
+  40001/55P03/40P01→503 retry.
+
+**Verification.** Extend the staging suite and the automation on
+`C:\pgstaging\` to cover:
+
+- functional checks for every RPC rule;
+- concurrency: membership change vs grant, vs the caller's demotion, vs a
+  head_only change;
+- rollback and re-apply;
+- offline FastAPI tests;
+- then the owner's production deployment and live checks.
+
+**Open decisions for the owner.**
+
+- How audit reasons are stored.
+- Whether a Head may also hold explicit grants. Currently Heads hold none;
+  grants are cleared on promotion.
+- Whether Admin Employees may ever manage memberships. They cannot under the
+  current design (§28.8).
