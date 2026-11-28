@@ -11,3 +11,6 @@ __pycache__/
 *.log
 .DS_Store
 node_modules/
+
+# Review packages (kept in the project root for review; never committed)
+phase_*_review.zip

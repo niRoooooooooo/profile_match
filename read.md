@@ -56,6 +56,7 @@ supersedes it.
 28. [Phase 5.5.1 — User Management database foundation](#28-phase-551--user-management-database-foundation)
 29. [Current development handoff](#29-current-development-handoff)
 30. [Phase 5.5.4A — Administrator Security Foundation](#30-phase-554a--administrator-security-foundation)
+31. [Phase 5.5.4B.1 — Institutional Employee Assignment: Security Foundation](#31-phase-554b1--institutional-employee-assignment-security-foundation)
 
 ---
 
@@ -251,6 +252,7 @@ profile_match/
 │   │   ├── 005_global_account_security.sql ← applied (Phase 5.4.3B) — recovered original
 │   │   ├── 006_user_directory.sql  ← applied (Phase 5.5.1): read-only user directory (3 functions)
 │   │   └── 007_administrator_invariant_and_audit.sql ← applied in production (Phase 5.5.4A–A.3): serialized last-Administrator invariant, revised guards, delete guards, catalogue lock, admin audit (§30)
+│   │   └── 008_institutional_access_security.sql ← Phase 5.5.4B.1.1 DRAFT (NOT applied; not approved): institutional serialization, caller binding, delete guards, revocation clean-up, catalogue locks, actor-availability guard, immutable grants (§31)
 │   ├── policies/storage_policies.sql ← early storage policy draft
 │   └── seed/demo_users.py          ← EMPTY placeholder (no seeded users by design)
 └── tests/                          ← see §22
@@ -1315,6 +1317,7 @@ Planned · Deferred.
 | 5.5.2 | User listing and search API `GET /api/admin/users` | `api/admin_users.py`, `services/admin_user_service.py`, `schemas/admin_users.py`, `main.py`, tests | 284/284 simulated; **live verified by owner** (listing, search, filter, empty page, 422, 403, 401, no-store) | Completed and verified |
 | 5.5.3 | User details API `GET /api/admin/users/{user_id}` | same three files, tests | 290/290 simulated (6 new details tests); **live verified by owner** (200 ×3 with matching identities, 422, 404, 403, 401); Admin Employee path and details cache header not live-verified | Completed and verified |
 | 5.5.4A / A.1 / A.2 / A.3 | Administrator security foundation: migration 007 (serialized invariant, guards, delete guards, admin audit, **permission-catalogue serialization**), independent-review corrections, local PostgreSQL staging | `supabase/migrations/007_…`; review package (not committed) | **staging (local PostgreSQL 17.12):** A.2 found the catalogue race (C15); A.3 corrected it: migration PASS; **91/91** functional; **22/22** concurrency; rollback/re-apply PASS; 290/290 regression. **Production (owner, PostgreSQL 17.12):** preflight passed, applied, 10/10 post-deployment checks passed | **Implemented and deployed**; final application smoke verification pending |
+| 5.5.4B.1 / B.1.1 | Institutional employee assignment — database security foundation: migration 008 (institutional serialization with the 007 lock, caller binding, delete guards, revocation clean-up, institutional catalogue locks; B.1.1: actor-availability invariant, immutable grant rows); RPC contracts, policy decisions and audit reason-capture design recorded | `supabase/migrations/008_…` (untracked draft); review package outside the repository | **staging (PostgreSQL 17.12):** baseline reproduced 9 races with committed invalid state; B.1.1 reproduced 2 further issues against the previous draft; final 008: **103/103** functional (×3), 007 suite 91/91, institutional concurrency **14/14** (×2), 007 concurrency 22/22 (×2), rollback/re-apply PASS, invalid data refused; 290/290 regression | Implemented with staging verification; **not applied; awaiting independent review** |
 
 Earlier historical details beyond the commit messages (exact Phase 1–4
 sub-steps) are not fully recoverable from the repository.
@@ -1459,6 +1462,7 @@ uvicorn app.main:app --reload --port 8000
 | 005_global_account_security.sql | preflight (policy inventory), `is_account_active()`, six restrictive policies, revoke TRUNCATE/TRIGGER/REFERENCES, postcondition checks | **yes (recovered original)** | applied (Phase 5.4.3B.1) | six policies confirmed by owner |
 | 006_user_directory.sql | read-only directory: `admin_caller_has_permission`, `admin_list_users`, `admin_get_user_details` | yes | **applied (Phase 5.5.1/5.5.2, owner)** — "PASS: all 3 directory functions installed" | installation verified by owner; list and details APIs live-verified by owner (5.5.2, 5.5.3) |
 | 007_administrator_invariant_and_audit.sql | serialized last-Administrator invariant (no bypass), revised `admin_accounts_guard` / `admin_permission_grants_guard` / `user_account_status_guard`, delete guards, audit triggers on admin tables reusing the unchanged `audit_access_change` (§30) | yes (Phase 5.5.4A.3 final; SHA-256 `2a95048d…81e0`) | **applied in production** (Phase 5.5.4A, owner; PostgreSQL 17.12) | staging 91/91 + 22/22; production preflight passed, 10/10 post-deployment checks passed (owner); application smoke test pending |
+| 008_institutional_access_security.sql | institutional serialization (007 lock), caller binding, immutable identities, active-membership grants, delete guards, revocation clean-up, statement-level catalogue locks on `institutional_permissions` / `institutional_actors`, actor-availability guard, immutable grant rows (§31) | yes (draft, untracked) | **not applied; not approved** | staging: 103/103 + 91/91, 14/14 + 22/22, rollback/re-apply, invalid-data refusal (§31.6, §31.8) |
 
 The earlier combined draft `006_user_management_foundation.sql` was never
 applied; it was superseded by the approved 006/007 split and removed from
@@ -1481,7 +1485,14 @@ policies, bucket configuration).
 
 - Remote: `https://github.com/niRoooooooooo/profile_match.git`
 - Branch: `main`
-- Latest commit: `c2f325f` "feeling sleepy" (Phases 5.5.2 and 5.5.3: user
+- Latest commit: `17815aa` "Complete Phase 5.5.4A - Administrator security
+  foundation" (2026-11-28; `read.md`, migration 007, **and
+  `phase_5_5_4A_review.zip`** — the temporary review package was committed
+  and pushed contrary to the "do not commit" note; scanned beforehand, it
+  contains no credentials, but it adds staging logs to history; the owner
+  decides whether to remove it in a later commit). `main` synchronized with
+  `origin/main`.
+- `c2f325f` "feeling sleepy" (Phases 5.5.2 and 5.5.3: user
   directory and user details APIs, schemas, service, tests, `read.md`),
   pushed; `main` synchronized with `origin/main`; working tree clean at the
   start of the Phase 5.5.3 live-verification session
@@ -1517,7 +1528,7 @@ policies, bucket configuration).
 | Report page static shell public | no data exposed, but page is fetchable | serve via an authenticated route later |
 | `user_profiles.role` legacy column | could mislead developers | never use for authorization; consider dropping later |
 | Permission catalogue vs grant race (confirmed in staging 5.5.4A.2, C15) | reserving a key concurrently with a grant left an explicit grant for a reserved key, which became effective again if the key was later un-reserved | **corrected in 007 (5.5.4A.3)**: statement-level `admin_permissions_catalogue_lock` trigger; verified by C15 regression and C17–C21 (§30.9); **deployed with 007** |
-| Institutional permission catalogue (`institutional_permissions_clear_reserved`, head_only) | same unserialized pattern by inspection; untested | Phase 5.5.4B (institutional guards are not serialized yet) |
+| Institutional serialization and catalogue races (head_only, promotion, revocation, Administrator restriction, accepts_memberships) | **reproduced in staging** (5.5.4B.1 baseline I1–I8, I12: invalid state committed) | **corrected in migration 008 (draft, not applied)**; verified 12/12 + 80/80 (§31). Production remains exposed until 008 is approved and applied |
 
 ---
 
@@ -2039,16 +2050,16 @@ verified: the exact text of the delete policies, `handle_new_innovator()` and
 
 | Item | State |
 |---|---|
-| Latest implementation | **Phase 5.5.4A–5.5.4A.3**: migration 007 **deployed and verified in production** by the owner (PostgreSQL 17.12; preflight passed; 10/10 post-deployment checks), after local staging 91/91 + 22/22 (§30.9, §30.10). Previous: **Phase 5.5.3** — `GET /api/admin/users/{user_id}`: completed; all seven planned live response checks passed (owner). Phase 5.5.2 live-verified |
-| Current phase | 5.5.4A deployed; **final application smoke verification pending** (owner, §30.10); then Phase 5.5.4B awaits approval |
-| Git | `main` at `c2f325f` ("feeling sleepy", contains 5.5.2 + 5.5.3), synchronized with `origin/main`; working tree clean at session start. Uncommitted since then: `read.md` (reconciliation + §30), `supabase/migrations/007_administrator_invariant_and_audit.sql` (corrected). `phase_5_5_4A_review.zip` in the project root is a temporary review artifact; **do not commit it** |
-| Test baseline | **290/290** application regression (offline); staging: **91/91** functional, **22/22** concurrency scenarios |
+| Latest implementation | **Phase 5.5.4B.1** (database design + staging only): migration 008 draft — institutional security foundation (§31); **not applied**. Before that: **Phase 5.5.4A–5.5.4A.3**: migration 007 **deployed and verified in production** by the owner (PostgreSQL 17.12; preflight passed; 10/10 post-deployment checks), after local staging 91/91 + 22/22 (§30.9, §30.10). Previous: **Phase 5.5.3** — `GET /api/admin/users/{user_id}`: completed; all seven planned live response checks passed (owner). Phase 5.5.2 live-verified |
+| Current phase | 5.5.4B.1.1 review corrections completed in staging; **awaiting independent review** of migration 008 (§31.8). 5.5.4A application smoke verification still pending (§30.10) |
+| Git | `main` at `17815aa` (Phase 5.5.4A), synchronized with `origin/main` (that commit also contains `phase_5_5_4A_review.zip`, §25). Uncommitted since then: `read.md` (§31 and status updates), untracked `supabase/migrations/008_institutional_access_security.sql`. Also uncommitted: `.gitignore` (adds `phase_*_review.zip`). Review packages are saved in the **project root** as `phase_*_review.zip` and are git-ignored; never commit them |
+| Test baseline | **290/290** application regression (offline); staging: 007 suite **91/91** + **22/22**; 008 suite **103/103** + **14/14** institutional scenarios |
 | Database (verified live) | 003–007 applied (006: 3 directory functions; 007: 5 functions, 5 triggers, 3 guards replaced; 10/10 post-deployment checks passed, owner) |
 | Outstanding verification | Admin Employee authorization for list/details (later phase; no Admin Employee exists); `Cache-Control: no-store` on details responses not independently confirmed live; application smoke test after 007 (§30.10); live-verify Phase 5.4 browser behaviour |
-| Next step | owner runs the application smoke checklist (§30.10); then, after approval, **Phase 5.5.4B — Institutional employee assignment** (summary §30.11). Frontend integration is Phase 5.5.7 |
-| Files for the next step | a new migration 008 for the 5.5.4B RPCs and institutional serialization (to be designed; 007 is deployed and must not change), `backend/app/api/admin_users.py`, `services/admin_user_service.py`, tests |
-| Needs owner approval | Phase 5.5.4B; committing the 5.5.x work (read.md, migration 007 — not yet committed); pinning `requirements.txt` |
-| Staging environment | `C:\pgstaging\` (PostgreSQL 17.12 portable, localhost:55432, SCRAM; password only in `C:\pgstaging\pgpass.conf`); server stopped; retained; automation in `C:\pgstaging\harness\`; databases `pm_staging_1`/`_2` (5.5.4A.2, previous 007), `pm_staging_3`/`_4` (corrected 007), `pm_staging_5` (preflight rejection test, 007 not installed) |
+| Next step | owner reviews §31; decides on the open questions (§31.4, §31.5); approves 008 for production (or requests changes). Then **Phase 5.5.4B.2** — mutation RPCs (+ request-log table, if approved) in a new migration 009, FastAPI endpoints and tests. Frontend integration is Phase 5.5.7 |
+| Files for the next step | migration 008 (review / deploy), a new migration 009 for the 5.5.4B.2 RPCs, `backend/app/api/admin_users.py`, `services/admin_user_service.py`, tests |
+| Needs owner approval | production deployment of 008; final schema review of `institutional_access_requests`; Phase 5.5.4B.2; whether to remove the committed `phase_5_5_4A_review.zip`; pinning `requirements.txt` |
+| Staging environment | `C:\pgstaging\` (PostgreSQL 17.12 portable, localhost:55432, SCRAM; password only in `C:\pgstaging\pgpass.conf`); server stopped; retained; automation in `C:\pgstaging\harness\`; databases `pm_staging_1`/`_2` (5.5.4A.2, previous 007), `pm_staging_3`/`_4` (corrected 007), `pm_staging_5` (preflight rejection test, 007 not installed), `pm_staging_6` (5.5.4B.1 baseline without 008), `pm_staging_7`/`_8` (008), `pm_staging_9`/`_10`/`_13` (008 invalid-data refusal), `pm_staging_11`/`_12` (5.5.4B.1.1 corrected 008) |
 
 ---
 
@@ -2446,7 +2457,7 @@ application smoke verification is pending.**
 Record any non-200/403/401 result or error message. No checklist step writes
 to administrative tables.
 
-### 30.11 Next phase summary — 5.5.4B Institutional Employee Assignment (NOT implemented)
+### 30.11 Next phase summary — 5.5.4B Institutional Employee Assignment (superseded by §31)
 
 **Goal.** Let an active Administrator assign, change and remove
 institutional memberships: Innovation Center, Industry Liaison and
@@ -2503,3 +2514,243 @@ functions and FastAPI endpoints. The Administrator UI comes later (5.5.7).
   grants are cleared on promotion.
 - Whether Admin Employees may ever manage memberships. They cannot under the
   current design (§28.8).
+
+---
+
+## 31. Phase 5.5.4B.1 — Institutional Employee Assignment: Security Foundation
+
+**Status:** database security foundation implemented as migration
+`supabase/migrations/008_institutional_access_security.sql`. It is a **draft:
+not applied, not approved for production**, and it is untracked in Git.
+
+It was verified on the isolated local PostgreSQL 17.12. Migrations 001–007
+are unchanged (007 deployed, SHA-256 `2a95048d…`). No application code, RPC,
+endpoint or UI was added; those are Phase 5.5.4B.2 and later.
+
+The review package is `C:\Projects\profile_match\phase_5_5_4B_1_review.zip`
+(project root, git-ignored by `phase_*_review.zip`). It contains this file, migration 008,
+`rollback_008.sql`, `SECURITY_REVIEW.md`, `STAGING_RESULTS.md`, the staging
+procedures and automation, and sanitized logs.
+
+### 31.1 Institutional access rules (target)
+
+- Only globally active full Administrators assign, change or revoke
+  memberships. Admin Employees, institutional Heads and Employees cannot.
+- No self-assignment or self-modification.
+- Users must already exist (Google sign-up); every active user keeps
+  Innovator access.
+- Actors: Innovation Center, Industry Liaison and Management. Industry
+  Partner refuses memberships.
+- Positions: Head or Employee. A user may hold several actors.
+- Permissions are actor-scoped. Heads receive all of their actor's
+  permissions implicitly. Employees receive only explicit, non-Head-only
+  grants.
+- Promotion and revocation clear grants. Suspension keeps grants but gives
+  no access. Re-activation never restores old grants.
+
+### 31.2 Findings in the deployed 004 layer (reproduced in staging)
+
+| # | Finding |
+|---|---|
+| F1 | No serialization: authorization and consistency rules were read from an unsynchronized snapshot |
+| F2 | Recorded actors not bound to the caller; a JWT without a subject not refused |
+| F3 | Membership and grant DELETE unguarded |
+| F4 | Grant identity, and membership `created_by`/`created_at`, mutable |
+| F5 | **Revocation kept grants, and re-activation restored them** |
+| F6 | **Catalogue race:** a Head-only grant survives a concurrent reservation and **becomes effective again** after un-reserving |
+| F7 | **Promotion race:** a grant survives on a Head and is **effective again** after demotion |
+| F8 | Administrator suspension or demotion races allowed attributed assignments |
+| F9 | `accepts_memberships` race |
+
+On the baseline (003 + 004 + 007, no 008), invalid state was **committed** in
+cases I1–I8 and I12. Details: `SECURITY_REVIEW.md` §1.
+
+### 31.3 Migration 008 design and implemented safeguards
+
+| Object | Change |
+|---|---|
+| `institutional_memberships_guard()` | 004 body + 007 lock first + caller binding + immutable creation attribution. Stays DEFINER; binding unchanged |
+| `institutional_permission_grants_guard()` | 004 body + lock first + caller binding + immutable grant identity + grants only on active memberships. Stays DEFINER |
+| `institutional_access_delete_guard()` (new, DEFINER) | BEFORE DELETE on memberships and grants: with a caller, only an active Administrator, never on their own access. Owner context and FK cascades unchanged |
+| `institutional_catalogue_lock()` (new, INVOKER) | statement-level BEFORE I/U/D/TRUNCATE on `institutional_permissions` and `institutional_actors`: lock before any catalogue row changes |
+| trigger `institutional_memberships_clear_grants_on_revoke` (new) | status → `revoked` runs the **unchanged** 004 clean-up function |
+
+Locking follows the 007 design: lock first, READ COMMITTED only, 5 s bound.
+Waiting transactions re-check, and the 004 clean-ups see committed grants.
+Cross-statement deadlocks are detected (40P01).
+
+**Preflight:** the table locks are held until COMMIT. It verifies 8 function
+fingerprints and attributes, tables, constraints and foreign keys, the exact
+004 trigger set, the exact actor and permission catalogues (28 keys, 10
+Head-only; matches the application registry) and the 007 invariant. It
+**refuses, never deletes**, if there are Head-only grants, grants on Heads,
+grants on revoked memberships, or memberships in non-accepting actors.
+
+**Postconditions:** the new objects and their privileges (none for API
+roles), the unchanged shared functions, 11 institutional triggers, and data
+consistency.
+
+**Rollback (`rollback_008.sql`):** restores both guards verbatim from 004,
+drops 5 triggers and 2 functions, refuses while dependencies exist, and keeps
+data and audit rows.
+
+### 31.4 Proposed mutation RPC contracts (5.5.4B.2; NOT implemented)
+
+The functions are `institutional_assign_membership`,
+`institutional_change_position`, `institutional_change_membership_status`,
+`institutional_remove_membership` and
+`institutional_set_employee_permissions`.
+
+Each one:
+
+- is SECURITY DEFINER, EXECUTE for `authenticated` only;
+- takes `admin_invariant_lock()` first, then `admin_guard_caller()`;
+- requires an active Administrator caller who is not the target, and a
+  target that exists;
+- locks rows `FOR UPDATE`, validates inputs (22023), records attribution =
+  caller, and requires a reason of 1–1000 characters;
+- returns the resulting membership.
+
+Error mapping: 42501→403, 22023→400/422, P0002→404, 23505/23514→409,
+40001/55P03/40P01→503 retry.
+
+Decisions: recorded in §31.8 (5.5.4B.1.1); the earlier open questions on
+no-op semantics, restricted users and Admin Employee scope are resolved.
+
+Full table: `SECURITY_REVIEW.md` §4.
+
+### 31.5 Proposed audit reason-capture design (for review; NOT implemented)
+
+**Recommendation:** a new append-only table `institutional_access_requests`,
+written only by the RPCs as their last step in the same transaction. It holds
+the verified actor (`auth.uid()`), target, actor key, operation, previous and
+new state, reason, `occurred_at = now()` and `pg_current_xact_id()`. It has no
+client access and no FKs, and is append-only.
+
+- The shared `audit_access_change()` and the institutional trigger audit
+  stay **unchanged** and remain the record of row changes.
+- The request log adds exactly one "who asked for what, and why" row per
+  successful call. A failure rolls back both, so there are no duplicate or
+  misleading records.
+- Correlation is **approximate only**: the request row stores the transaction
+  id, but `audit_logs` has no transaction id. A join on timestamp, actor and
+  target cannot separate two operations in one transaction, so no exact
+  correlation is claimed (corrected in 5.5.4B.1.1).
+
+The alternative, changing `audit_access_change()`, is not recommended.
+Preferred design, **subject to final schema review** before 5.5.4B.2; viewing
+will use the existing `audit.view` permission.
+
+### 31.6 Actual test results (isolated local PostgreSQL 17.12)
+
+| Area | Result |
+|---|---|
+| Baseline reproduction (no 008) | 12/12 assertions FAIL as expected; invalid state committed in I1–I8 and I12; I11 safe (FK) |
+| 008 install | PASS (`pm_staging_7`, `pm_staging_8`) |
+| 008 functional suite (80 checks + self-test) | **80/80 in all 3 runs** |
+| 007 functional suite with 008 | **91/91** (2 runs) |
+| Institutional concurrency I1–I12 with 008 | **12/12 PASS** (2 runs), 0 INCONCLUSIVE |
+| 007 concurrency C1–C21 with 008 | **22/22 PASS** (2 runs) |
+| Rollback / re-apply | PASS; data and audit rows kept; 007 intact |
+| Double apply / dependency on rollback | refused, no effect |
+| Pre-existing invalid data (grant on a Head; grant on a revoked membership) | refused with a count, **nothing changed** |
+| Privileges / audit / invariants | no API EXECUTE or table privileges; one audit row per change, correct attribution; Administrator invariant and "no invalid institutional grant" held after every case |
+| Application regression | **290/290** |
+
+One re-apply refusal during testing was caused by the test run itself: the
+last case left two test keys Head-only. The preflight refused correctly, and
+the harness now resets after its final case. Function count on staging is
+21; production is expected to have 28 after 008. Full results:
+`STAGING_RESULTS.md`.
+
+### 31.7 Remaining limitations
+
+- **Production exposure:** production remains exposed to F1–F9 until 008 is
+  approved and applied. There are no institutional memberships in
+  production yet (0 at the last inspection), so there is no current impact.
+- **Suspended memberships:** they keep their grants (by design); the
+  application gives them no access.
+- **Audit:** `actor_role` is evaluated after the change. There is no reason
+  capture until §31.5 is approved, and no denied-attempt logging.
+- **Deadlocks:** cross-statement deadlocks are possible (40P01, retryable);
+  lock-first RPCs avoid them.
+- **Out of scope:** a superuser can disable triggers; restriction does not
+  end Supabase sessions; Industry Partner onboarding is outside this phase.
+
+### 31.8 Phase 5.5.4B.1.1 — independent review corrections
+
+The 5.5.4B.1 staging results (80/80, 12/12, 91/91, 22/22, 290/290,
+rollback/re-apply) were accepted as execution evidence. Two further findings
+were reproduced against the previous 008 draft **before** any SQL was
+changed:
+
+| # | Finding | Reproduced (previous 008) | Correction in 008 |
+|---|---|---|---|
+| F10 | **Actor availability:** an actor could stop accepting memberships while memberships of it exist; a grant was then still accepted on the orphaned membership. The earlier I8 covered only the disable-first ordering | single-session: disabled with 1 member, then a grant accepted; **I13** (assignment commits first, then a concurrent disable): the disable waited and then succeeded, leaving management non-accepting with a member (committed); **I14** (existing members): disabled | new `institutional_actors_guard()` (DEFINER), trigger BEFORE UPDATE OF `accepts_memberships` FOR EACH ROW WHEN (true → false): takes the 007 lock and refuses while **any** membership of the actor exists (any status). It runs after the statement-level catalogue lock, so it sees every committed membership. Nothing is deleted or revoked; the grant-on-orphan case becomes unreachable |
+| F11 | **Grant attribution mutable:** `granted_at` and `granted_by` could be rewritten by UPDATE | set to 2000-01-01 and to another Administrator | `institutional_permission_grants_guard()` refuses **every UPDATE** (`Permission grants cannot be modified; revoke and grant instead`), after the unchanged identity check. No legitimate UPDATE exists: no FK cascade updates grants, and `granted_by` has no FK |
+
+**Also updated:**
+
+- **Preflight:** the new function must not exist yet.
+- **Postconditions:** the new function's security and privileges; the exact
+  binding of the new trigger (`tgtype` 19, WHEN clause, column
+  `accepts_memberships`); 12 institutional triggers; no membership in a
+  non-accepting actor.
+- **Rollback:** drops 6 triggers and 3 functions; the dependency check
+  includes the new function.
+- **Totals:** 008 now adds 3 functions and 6 triggers (staging 22
+  functions; production expected 29).
+
+**Recorded policy decisions for the future mutation RPCs (5.5.4B.2):**
+
+1. Only full, globally active Administrators manage institutional
+   memberships. Admin Employees and institutional Heads cannot delegate
+   institutional access.
+2. No self-assignment or self-modification.
+3. Refuse new assignments, activation and privilege increases for globally
+   suspended or banned users. Authorized revocation and access removal for
+   restricted users remain allowed. This is enforced by the RPCs, not by
+   008.
+4. Heads receive inherited permissions, never redundant explicit grants.
+   Suspended memberships keep their grants but give no access. Revoked
+   memberships lose all grants.
+5. No-op operations return `changed: false` with no mutation and no audit
+   write.
+6. A mutation reason is mandatory.
+7. Permission replacement computes a **difference**: unchanged grants keep
+   their original `granted_by`/`granted_at`; actual changes are explicit
+   DELETE and INSERT. Grant UPDATEs are refused by the database.
+8. The separate append-only `institutional_access_requests` table is the
+   preferred reason-capture design, subject to final schema review.
+9. The deployed `audit_access_change()` is preserved.
+10. Audit correlation by timestamp alone is **not** claimed to be exact,
+    because `audit_logs` records no transaction id.
+11. Future viewing of request records uses `audit.view`.
+
+**Actual results (corrected 008, PostgreSQL 17.12).**
+
+| Area | Result |
+|---|---|
+| 008 functional | **103/103** in 3 runs: the 80 previous checks, with Q1/Q2 now asserting the new function and trigger, plus V1–V12 (actor availability, including multi-row, revoked membership, and no deletion) and W1–W11 (grant immutability, preserved attribution, explicit revoke and re-grant, no UPDATE audit rows, FK cascade) |
+| 007 functional with 008 | **91/91** |
+| Institutional concurrency | **14/14** in 2 runs (I1–I12 plus new I13 and I14, with committed-state and rollback assertions); 0 INCONCLUSIVE |
+| 007 concurrency with 008 | **22/22** in 2 runs |
+| Rollback and re-apply | PASS on `pm_staging_11` and `pm_staging_12` (both after all scenarios); data and audit rows kept |
+| Refusals | second apply; rollback with a dependency; a pre-existing non-accepting actor with a member (refused by the catalogue-seed check, nothing changed) |
+| Application regression | **290/290** |
+
+On `pm_staging_12`, a second start of the 103-check suite after the
+scenarios was refused by its own precondition (fixtures present). That is
+the guard working, and it was not counted as a run.
+
+**Remaining limitations (in addition to §31.7):**
+
+- **RPC rules not yet enforced:** restricted-user and no-op rules are
+  enforced only once the RPCs exist.
+- **Owner context:** it can still change memberships of restricted users
+  (maintenance).
+- **Actor retirement:** an actor that should stop accepting memberships must
+  first have its memberships removed deliberately.
+
+**Review package:** `C:\Projects\profile_match\phase_5_5_4B_1_review.zip`
+(git-ignored).
